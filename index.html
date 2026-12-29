@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>カウンター</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#12435c">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap">
+<meta name="claude:search" content="項目名を自由に入力して、下向き・上向きの三角ボタンで数を増減するスマートフォン向けカウンター。項目はいくつでも追加でき、内容はこの端末に保存される。">
+<style>
+:root{color-scheme:light;--bg:#e7eef2;--card:#fff;--fg:#10222c;--mute:#5f727d;--head:#12435c;--drum:#10222c;--digit:#fff8e6;--minus:#dbe7ee;--ink:#165e83;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0b151b;--card:#162630;--fg:#e8f0f4;--mute:#93a6b0;--head:#17506d;--drum:#05090c;--minus:#24404f;--ink:#8fd0ee}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0b151b;--card:#162630;--fg:#e8f0f4;--mute:#93a6b0;--head:#17506d;--drum:#05090c;--minus:#24404f;--ink:#8fd0ee}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:"M PLUS Rounded 1c",system-ui,"Hiragino Maru Gothic ProN",sans-serif}
+main{max-width:520px;margin:auto;padding:12px 12px 32px}
+input,button{font:inherit;color:inherit;background:transparent;border:0}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--head);color:#fff;border-radius:22px;padding:14px 18px;margin-bottom:14px}
+#title{flex:1;min-width:0;font-size:1.3rem;font-weight:800}
+#edit{border:1px solid #ffffff80;border-radius:99px;padding:4px 14px;font-size:.85rem}
+#total{width:100%;font-size:.9rem}
+.row{--c:#165e83;display:flex;align-items:center;gap:6px;background:var(--card);border-left:8px solid var(--c);border-radius:18px;padding:10px 8px;margin-bottom:10px}
+.row:nth-child(4n+2){--c:#d9534f}.row:nth-child(4n+3){--c:#2f8f6b}.row:nth-child(4n){--c:#c98a12}
+.name{flex:1;min-width:0;padding:8px 4px;font-weight:700;border-bottom:2px dotted var(--mute);border-radius:0}
+.num{min-width:66px;height:58px;padding:0 6px;display:grid;place-items:center;border-radius:10px;background:var(--drum);color:var(--digit);font-size:1.8rem;font-weight:800;font-variant-numeric:tabular-nums}
+.tri,.del{width:48px;height:48px;border-radius:50%;flex:none;padding:13px;background:var(--minus);touch-action:manipulation}
+.tri svg{display:block;width:100%;height:100%;fill:var(--ink)}
+.tri.plus{width:58px;height:58px;padding:16px;background:var(--c)}
+.tri.plus svg{fill:#fff}
+.tri:active{transform:scale(.9)}
+#add{width:100%;height:56px;border-radius:99px;background:var(--head);color:#fff;font-weight:800}
+.plain{cursor:pointer}
+#undo{width:100%;margin-top:12px;padding:10px;text-decoration:underline}
+p{color:var(--mute);text-align:center}
+.bar{display:flex;gap:6px;margin-bottom:12px}
+select,.bar button,.ghost{font:inherit;color:var(--fg);background:var(--card);border:0;border-radius:12px;padding:10px;min-width:0}
+.bar select{flex:1;font-weight:700}
+h2{font-size:1.05rem;margin:28px 4px 10px}
+.calc{display:grid;grid-template-columns:1fr auto 1fr auto;gap:6px;background:var(--card);border-radius:18px;padding:10px;margin-bottom:10px}
+.calc select{background:var(--minus)}
+.res{grid-column:1/-1;background:var(--drum);color:var(--digit);border-radius:10px;text-align:right;padding:8px 14px;font-size:1.8rem;font-weight:800}
+#addcalc{width:100%}
+</style>
+</head>
+<body>
+<main>
+<div class="bar"><select id="topics" aria-label="保存したトピック"></select><button id="new">新規</button><button id="copy">複製</button><button id="drop">消去</button></div>
+<header><input id="title" aria-label="トピック名"><button class="plain" id="edit">削除する</button><div id="total"></div></header>
+<div id="list"></div>
+
+<button id="add">＋ 項目を追加</button>
+<button class="plain" id="undo" hidden>削除を元に戻す</button>
+<h2>計算</h2>
+<div id="calcs"></div>
+<button class="ghost" id="addcalc">＋ 計算を追加</button>
+</main>
+<script>
+const KEY='tap-counter-v1';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const blank=title=>({title,items:[0,1,2].map(()=>({id:uid(),name:'',n:0})),calcs:[]});
+let store=null,editing=false,removed=null,armed=false;
+try{store=JSON.parse(localStorage.getItem('tap-counter-v2'))}catch(e){}
+if(!store||!store.topics){
+  let old=null;try{old=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  if(old&&old.items){old.items.forEach(i=>i.id=uid());old.calcs=[]}
+  store={topics:[old&&old.items?old:blank('トピック①')],cur:0};
+}
+let data=store.topics[store.cur];
+const $=id=>document.getElementById(id);
+const save=()=>{try{localStorage.setItem('tap-counter-v2',JSON.stringify(store))}catch(e){}};
+function el(tag,cls,props){const e=document.createElement(tag);e.className=cls;Object.assign(e,props);return e}
+function tri(points,label,fn){const b=el('button','tri',{innerHTML:`<svg viewBox="0 0 36 48"><polygon points="${points}"/></svg>`,onclick:fn});if(points[0]==='1')b.classList.add('plus');b.setAttribute('aria-label',label);return b}
+function total(){$('total').textContent='合計 '+data.items.reduce((a,b)=>a+b.n,0)}
+function render(){
+  total();
+  $('list').replaceChildren(...data.items.map((it,i)=>{
+    const row=el('div','row',{});
+    const name=el('input','box name',{value:it.name,placeholder:'項目を入力',oninput:e=>{it.name=e.target.value;calcs();save()}});
+    const num=el('div','box num',{textContent:it.n});
+    const set=d=>{it.n=Math.max(0,it.n+d);num.textContent=it.n;total();results();save()};
+    row.append(name);
+    if(editing)row.append(num,el('button','del',{textContent:'✕',ariaLabel:'この項目を削除',onclick:()=>{removed={it,i};data.items.splice(i,1);save();render()}}));
+    else row.append(tri('0,0 36,0 18,48','1減らす',()=>set(-1)),num,tri('18,0 36,48 0,48','1増やす',()=>set(1)));
+    return row;
+  }));
+  if(!data.items.length)$('list').append(el('p','',{textContent:'下のボタンから項目を追加してください'}));
+  $('edit').textContent=editing?'完了':'削除する';
+  $('undo').hidden=!removed;
+  calcs();topics();
+}
+$('title').value=data.title;
+$('title').oninput=e=>{data.title=e.target.value;topics();save()};
+$('edit').onclick=()=>{editing=!editing;if(!editing)removed=null;render()};
+$('add').onclick=()=>{data.items.push({id:uid(),name:'',n:0});save();render();$('list').lastChild.querySelector('input').focus()};
+$('undo').onclick=()=>{data.items.splice(removed.i,0,removed.it);removed=null;save();render()};
+function topics(){
+  $('topics').replaceChildren(...store.topics.map((t,i)=>new Option(t.title||'名前なし',i,false,i===store.cur)));
+  $('drop').textContent=armed?'本当に消去':'消去';
+}
+function value(c){
+  const a=data.items.find(i=>i.id===c.a),b=data.items.find(i=>i.id===c.b);
+  if(!a||!b)return '—';
+  const v={'÷':a.n/b.n,'×':a.n*b.n,'＋':a.n+b.n,'−':a.n-b.n,'％':a.n/b.n*100}[c.op];
+  return Number.isFinite(v)?String(Math.round(v*100)/100)+(c.op==='％'?'%':''):'—';
+}
+function results(){document.querySelectorAll('.res').forEach((e,i)=>e.textContent='= '+value(data.calcs[i]))}
+function calcs(){
+  $('calcs').replaceChildren(...data.calcs.map((c,i)=>{
+    const box=el('div','calc',{});
+    const pick=(key,list,label)=>{const x=el('select','',{ariaLabel:label,onchange:e=>{c[key]=e.target.value;save();results()}});x.append(...list.map(([v,t])=>new Option(t,v,false,v===c[key])));return x};
+    const items=[['','選択'],...data.items.map((it,n)=>[it.id,it.name||'項目'+(n+1)])];
+    box.append(pick('a',items,'1つ目の項目'),pick('op',['÷','×','＋','−','％'].map(o=>[o,o]),'計算方法'),pick('b',items,'2つ目の項目'),el('button','ghost',{textContent:'✕',ariaLabel:'この計算を削除',onclick:()=>{data.calcs.splice(i,1);save();calcs()}}),el('div','res',{}));
+    return box;
+  }));
+  results();
+}
+function open_(i){store.cur=i;data=store.topics[i];editing=armed=false;removed=null;$('title').value=data.title;save();render()}
+function addTopic(t){store.topics.push(t);open_(store.topics.length-1)}
+$('topics').onchange=e=>open_(Number(e.target.value));
+$('new').onclick=()=>addTopic(blank('トピック'+(store.topics.length+1)));
+$('copy').onclick=()=>{const t=JSON.parse(JSON.stringify(data));t.title+='（複製）';t.items.forEach(i=>i.n=0);addTopic(t)};
+$('drop').onclick=()=>{
+  if(!armed){armed=true;topics();setTimeout(()=>{armed=false;topics()},3000);return}
+  store.topics.splice(store.cur,1);if(!store.topics.length)store.topics.push(blank('トピック①'));open_(0);
+};
+$('addcalc').onclick=()=>{data.calcs.push({a:data.items[0]?.id||'',op:'÷',b:data.items[1]?.id||''});save();calcs()};
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
