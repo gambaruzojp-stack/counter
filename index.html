@@ -42,6 +42,7 @@ h2{font-size:1.05rem;margin:28px 4px 10px}
 .calc select{background:var(--minus)}
 .res{grid-column:1/-1;background:var(--drum);color:var(--digit);border-radius:10px;text-align:right;padding:8px 14px;font-size:1.8rem;font-weight:800}
 #addcalc{width:100%}
+.num{width:84px;min-width:0;flex:none;text-align:center;-moz-appearance:textfield}.num::-webkit-inner-spin-button{-webkit-appearance:none}
 </style>
 </head>
 <body>
@@ -72,14 +73,14 @@ const $=id=>document.getElementById(id);
 const save=()=>{try{localStorage.setItem('tap-counter-v2',JSON.stringify(store))}catch(e){}};
 function el(tag,cls,props){const e=document.createElement(tag);e.className=cls;Object.assign(e,props);return e}
 function tri(points,label,fn){const b=el('button','tri',{innerHTML:`<svg viewBox="0 0 36 48"><polygon points="${points}"/></svg>`,onclick:fn});if(points[0]==='1')b.classList.add('plus');b.setAttribute('aria-label',label);return b}
-function total(){$('total').textContent='合計 '+data.items.reduce((a,b)=>a+b.n,0)}
+function total(){$('total').textContent='合計 '+Math.round(data.items.reduce((a,b)=>a+b.n,0)*1e6)/1e6}
 function render(){
   total();
   $('list').replaceChildren(...data.items.map((it,i)=>{
     const row=el('div','row',{});
     const name=el('input','box name',{value:it.name,placeholder:'項目を入力',oninput:e=>{it.name=e.target.value;calcs();save()}});
-    const num=el('div','box num',{textContent:it.n});
-    const set=d=>{it.n=Math.max(0,it.n+d);num.textContent=it.n;total();results();save()};
+    const num=el('input','box num',{type:'number',inputMode:'decimal',min:0,step:'any',value:it.n,ariaLabel:'値',onfocus:e=>e.target.select(),oninput:e=>{it.n=Math.max(0,Number(e.target.value)||0);total();results();save()},onblur:e=>e.target.value=it.n});
+    const set=d=>{it.n=Math.max(0,Math.round((it.n+d)*1e6)/1e6);num.value=it.n;total();results();save()};
     row.append(name);
     if(editing)row.append(num,el('button','del',{textContent:'✕',ariaLabel:'この項目を削除',onclick:()=>{removed={it,i};data.items.splice(i,1);save();render()}}));
     else row.append(tri('0,0 36,0 18,48','1減らす',()=>set(-1)),num,tri('18,0 36,48 0,48','1増やす',()=>set(1)));
